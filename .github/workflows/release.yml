@@ -1,0 +1,142 @@
+name: Windows build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+jobs:
+  desktop:
+    name: WPF and MirageHost
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: seanmiddleditch/gha-setup-vsdevenv@cf96bf5b227cac6af28c04c4a4e69286ea444163 # v5
+        with:
+          arch: x64
+      - uses: compnerd/gha-setup-swift@581df1ffa3f3e786ddc73ff37364ee231f9644c5 # v0.3.0
+        with:
+          branch: swift-6.3-release
+          tag: 6.3-RELEASE
+      - name: Compile native host and publish WPF
+        shell: pwsh
+        run: |
+          swiftc --version
+          dotnet --version
+          ./Scripts/build-wpf.ps1 -SeparateQemu -Destination dist/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop
+          path: dist/desktop/
+          if-no-files-found: error
+          retention-days: 1
+
+  qemu:
+    name: QEMU for Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the pinned emulator
+        shell: pwsh
+        run: |
+          git -c core.autocrlf=false submodule update --init --depth 1 External/qemu-miwear
+          if ($LASTEXITCODE) { throw 'Unable to fetch qemu-miwear' }
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: make git diffutils
+          pacboy: gcc:p glib2:p pixman:p python:p meson:p ninja:p pkgconf:p sbc:p
+      - name: Apply Windows patches and stage dependencies
+        shell: msys2 {0}
+        run: |
+          set -eu
+          sh Scripts/build-qemu-windows.sh "$PWD/dist/engine/qemu"
+          cp External/qemu-miwear/COPYING dist/engine/LICENSE-QEMU.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine
+          path: dist/engine/
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    name: Package Windows x64
+    needs: [desktop, qemu]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop
+          path: Mirage-WPF-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine
+          path: Mirage-WPF-x64
+      - name: Verify package contents and create checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in Mirage.exe Mirage.dll Mirage.deps.json Mirage.runtimeconfig.json \
+            backend/MirageHost.exe backend/swiftCore.dll backend/Foundation.dll \
+            backend/MirageKit_MirageKit.resources/BindTemplate/bt_config.db \
+            qemu/qemu-system-arm.exe qemu/libsbc-1.dll qemu/pc-bios/keymaps/en-us \
+            LICENSE-Mirage.txt LICENSE-QEMU.txt LICENSE-LittleFS.md NOTICE.md; do
+            test -s "Mirage-WPF-x64/$file" || { echo "::error::Missing $file"; exit 1; }
+          done
+          zip -q -r Mirage-Windows-WPF-x64.zip Mirage-WPF-x64
+          sha256sum Mirage-Windows-WPF-x64.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mirage-Windows-WPF-x64
+          path: |
+            Mirage-Windows-WPF-x64.zip
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  release:
+    name: Publish GitHub Release
+    needs: package
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Mirage-Windows-WPF-x64
+      - name: Publish tag and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS.txt
+          flags=()
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --verify-tag --title "Mirage Windows WPF $TAG" \
+            --generate-notes --notes 'Windows x64 · 需要 .NET 10 Desktop Runtime。完整解压后运行 Mirage.exe。安装包不含固件。' \
+            "${flags[@]}" Mirage-Windows-WPF-x64.zip SHA256SUMS.txt

@@ -1,0 +1,55 @@
+diff --git a/ui/vnc.c b/ui/vnc.c
+--- a/ui/vnc.c
++++ b/ui/vnc.c
+@@ -658,6 +658,10 @@ static void vnc_dpy_update(DisplayChangeListener *dcl,
+ 
+     vnc_set_area_dirty(s->dirty, vd, x, y, w, h);
++    /* 面板主动提交画面时唤醒刷新计时器，空闲时仍由 vnc_refresh 退避。 */
++    if (!QTAILQ_EMPTY(&vd->clients)) {
++        qemu_console_listener_set_refresh(dcl, 1);
++    }
+ }
+ 
+ void vnc_framebuffer_update(VncState *vs, int x, int y, int w, int h,
+                             int32_t encoding)
+@@ -2066,6 +2070,10 @@ static void framebuffer_update_request(VncState *vs, uint8_t incremental,
+             vnc_desktop_resize_ext(vs, 0);
+         }
+     }
++    /* 客户端请求晚于面板更新时，已积累的脏区也需要立即发送。 */
++    if (!incremental || vs->has_dirty) {
++        qemu_console_listener_set_refresh(&vs->vd->dcl, 1);
++    }
+ }
+ 
+ static void send_ext_key_event_ack(VncState *vs)
+diff --git a/hw/misc/bes_lcdc.c b/hw/misc/bes_lcdc.c
+--- a/hw/misc/bes_lcdc.c
++++ b/hw/misc/bes_lcdc.c
+@@ -117,6 +117,7 @@
+     uint16_t win_x0, win_x1, win_y0, win_y1;
+     uint32_t *gram;             /* panel frame memory, panel_w x panel_h */
+     QEMUTimer *te_timer;
++    int64_t next_te_ns;
+     bool te_high;
+     QEMUTimer *frame_timer;
+     bool frame_busy;
+@@ -189,10 +190,16 @@ static void bes_lcdc_te_tick(void *opaque)
+     if (s->te_high) {
+         s->te_high = false;
+         qemu_irq_lower(s->te);
+-        timer_mod(s->te_timer, now + NANOSECONDS_PER_SECOND / s->refresh_hz
+-                  - TE_PULSE_NS);
++        if (bes_lcdc_te_running(s)) {
++            /* 下降沿可能晚于 100 微秒，按上升沿计算下一帧，超期时重新同步。 */
++            if (s->next_te_ns <= now) {
++                s->next_te_ns = now + NANOSECONDS_PER_SECOND / s->refresh_hz;
++            }
++            timer_mod(s->te_timer, s->next_te_ns);
++        }
+     } else if (bes_lcdc_te_running(s)) {
++        s->next_te_ns = now + NANOSECONDS_PER_SECOND / s->refresh_hz;
+         s->te_high = true;
+         qemu_irq_raise(s->te);
+         timer_mod(s->te_timer, now + TE_PULSE_NS);
+     }

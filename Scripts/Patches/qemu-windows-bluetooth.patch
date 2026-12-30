@@ -1,0 +1,116 @@
+diff --git a/hw/misc/bes_btss.c b/hw/misc/bes_btss.c
+index f966752..20eeecd 100644
+--- a/hw/misc/bes_btss.c
++++ b/hw/misc/bes_btss.c
+@@ -840,6 +840,8 @@ static const Property bes_btss_props[] = {
+     DEFINE_PROP_UINT32("shared-table", BesBtssState, shared_table, 0),
+     DEFINE_PROP_UINT32("exch-base", BesBtssState, exch_base, 0),
+     DEFINE_PROP_UINT32("exch-size", BesBtssState, exch_size, 0),
++    DEFINE_PROP_BOOL("headphones", BesBtssState, enable_headphones, true),
++    DEFINE_PROP_UINT32("air-speed", BesBtssState, air_speed, 4),
+     DEFINE_PROP_UINT32("latency-us", BesBtssState, latency_us, 1000),
+     DEFINE_PROP_UINT32("reset-latency-us", BesBtssState, reset_latency_us, 0),
+     DEFINE_PROP_BOOL("rx-head-direct", BesBtssState, rx_head_direct, false),
+diff --git a/hw/misc/bes_btss_link.c b/hw/misc/bes_btss_link.c
+index 35e6d22..bdcb57c 100644
+--- a/hw/misc/bes_btss_link.c
++++ b/hw/misc/bes_btss_link.c
+@@ -200,6 +200,8 @@ static void link_down(BesBtssState *s)
+     memset(&s->link, 0, sizeof(s->link));
+ }
+ 
++#include "../../../../Scripts/Patches/mirage-headphones.inc"
++
+ /* ---- inquiry ---- */
+ 
+ static void inquiry_complete(BesBtssState *s, int side)
+@@ -270,6 +272,13 @@ static void link_inquiry(BesBtssState *s, int side, const uint8_t *p,
+     }
+     btss_cmd_status(s, side, 0x0401, 0x00);
+     lap = p[0] | p[1] << 8 | p[2] << 16;
++    if (side == BTSS_BAND && s->enable_headphones && lap == BTSS_GIAC) {
++        hp_inquiry(s);
++        if (p[4] == 1) {
++            inquiry_complete(s, side);
++            return;
++        }
++    }
+     if (side_present(s, other(side)) && (t->scan_enable & 0x01) &&
+         lap == t->iac) {
+         inquiry_result(s, side);
+@@ -1107,6 +1116,9 @@ void btss_link_host_reset(BesBtssState *s, int side)
+ {
+     BesBtssHost *h = &s->host[side];
+ 
++    if (side == BTSS_BAND) {
++        hp_reset(s);
++    }
+     btss_le_host_reset(s, side);
+     if (h->inq_timer) {
+         timer_del(h->inq_timer);
+@@ -1205,6 +1217,10 @@ static void link_record(BesBtssState *s, int side, uint16_t opcode,
+ bool btss_link_command(BesBtssState *s, int side, uint16_t opcode,
+                        const uint8_t *p, unsigned plen)
+ {
++    if (side == BTSS_BAND && s->enable_headphones &&
++        hp_command(s, opcode, p, plen)) {
++        return true;
++    }
+     if (btss_le_command(s, side, opcode, p, plen)) {
+         return true;
+     }
+@@ -1294,7 +1310,14 @@ static void air_occupy(BesBtssState *s, unsigned len)
+ {
+     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+ 
+-    s->air_free_ns = MAX(now, s->air_free_ns) + air_time_ns(len);
++    int64_t duration = air_time_ns(len);
++
++    if (s->air_speed > 1) {
++        /* 只加速数据时隙。Windows 定时器迟到时最多补一个包，避免突发灌满固件。 */
++        duration /= MIN(s->air_speed, 8u);
++        now = now - s->air_free_ns < duration ? s->air_free_ns : now;
++    }
++    s->air_free_ns = MAX(now, s->air_free_ns) + duration;
+ }
+ 
+ static void num_completed(BesBtssState *s, int side, uint16_t handle)
+@@ -1320,6 +1343,12 @@ void btss_link_acl(BesBtssState *s, int side, const uint8_t *pkt,
+     hf = lduw_le_p(pkt + 1);
+     dlen = lduw_le_p(pkt + 3);
+     trace_bes_btss_acl(side, hf, dlen);
++    if (side == BTSS_BAND && s->headphones &&
++        (hf & 0x0fff) == HP_HANDLE && dlen == len - 5) {
++        hp_acl(s, hf, pkt + 5, dlen);
++        num_completed(s, side, HP_HANDLE);
++        return;
++    }
+     if (dlen != len - 5 || (!link_handle_is(s, pkt + 1) &&
+                             !btss_le_handle(s, hf))) {
+         qemu_log_mask(LOG_GUEST_ERROR, "bes.btss: side %d: ACL for handle "
+@@ -1390,6 +1419,11 @@ static void radio_process(BesBtssState *s)
+         if (avail < need || btss_band_queue_free(s) < BTSS_BAND_RESERVE) {
+             break;
+         }
++        /* 固件处理不及时就等邮箱确认，btss_link_band_drained 会恢复传输。 */
++        if (p[0] == H4_ACL && s->air_speed > 1 &&
++            btss_band_queue_free(s) <= BES_BTSS_QUEUE_LEN - 4) {
++            break;
++        }
+         /* ... and data until the air is free */
+         if (p[0] == H4_ACL && !air_ready(s)) {
+             break;
+diff --git a/include/hw/misc/bes_btss.h b/include/hw/misc/bes_btss.h
+index e9d212b..64f1545 100644
+--- a/include/hw/misc/bes_btss.h
++++ b/include/hw/misc/bes_btss.h
+@@ -200,6 +200,9 @@ struct BesBtssState {
+ 
+     CharFrontend radio;                 /* the peer's H4 transport */
+     bool radio_open;
++    bool enable_headphones;
++    struct MirageHeadphones *headphones;
++    uint32_t air_speed;                 /* ACL 传输倍率，1 保持原始时序 */
+     int64_t air_free_ns;                /* end of the last ACL baseband packet */
+     QEMUTimer *air_timer;               /* the channel is free again */
+     QEMUTimer *page_timer;              /* page waiting for a page scan */

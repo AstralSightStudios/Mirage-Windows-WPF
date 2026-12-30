@@ -1,0 +1,3 @@
+[submodule "External/qemu-miwear"]
+	path = External/qemu-miwear
+	url = https://github.com/AstralSightStudios/qemu-miwear.git

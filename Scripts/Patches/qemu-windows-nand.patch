@@ -1,0 +1,87 @@
+diff --git a/include/hw/misc/bes_flash.h b/include/hw/misc/bes_flash.h
+--- a/include/hw/misc/bes_flash.h
++++ b/include/hw/misc/bes_flash.h
+@@ -47,6 +47,9 @@
+     /* ---- SPI NAND chip model (enabled by nand-image) ---- */
+     char *nand_image;           /* backing file, (page + oob) per page */
+     FILE *nand_fp;
++    uint32_t nand_read_first;
++    uint32_t nand_read_count;
++    uint8_t nand_read_window[8 * BES_NAND_MAX_PAGE];
+     uint32_t jedec_id;          /* NOR die JEDEC ID, MSB first on the wire */
+     uint32_t nand_id;           /* 3 ID bytes, MSB first on the wire */
+     uint32_t nand_page;         /* data bytes per page */
+diff --git a/hw/misc/bes_flash.c b/hw/misc/bes_flash.c
+--- a/hw/misc/bes_flash.c
++++ b/hw/misc/bes_flash.c
+@@ -712,8 +712,24 @@
+ static bool bes_nand_io(BesFlashState *s, uint32_t row, uint8_t *buf,
+                         uint32_t len, bool write)
+ {
+-    uint64_t off = (uint64_t)row * bes_nand_phys_page(s);
+-
++    uint32_t phys = bes_nand_phys_page(s);
++    uint64_t off = (uint64_t)row * phys;
++    uint32_t index = row - s->nand_read_first;
++    uint32_t pages = 1;
++
++    if (row >= bes_nand_rows(s) || !phys || phys > BES_NAND_MAX_PAGE ||
++        (!write && len != phys)) {
++        return false;
++    }
++    /* 仅连续读时预取，避免扫描各块首个 OOB 时放大随机访问。 */
++    if (!write && index < s->nand_read_count) {
++        memcpy(buf, s->nand_read_window + index * phys, phys);
++        return true;
++    }
++    if (!write && s->nand_read_count && index == s->nand_read_count) {
++        pages = MIN(8u, bes_nand_rows(s) - row);
++    }
++    s->nand_read_count = 0;
+     if (fseeko(s->nand_fp, off, SEEK_SET) != 0) {
+         return false;
+     }
+@@ -721,7 +737,14 @@
+         return fwrite(buf, 1, len, s->nand_fp) == len &&
+                fflush(s->nand_fp) == 0;
+     }
+-    return fread(buf, 1, len, s->nand_fp) == len;
++    /* 短读只发布完整页，不让预取失败影响已读出的目标页。 */
++    s->nand_read_first = row;
++    s->nand_read_count = fread(s->nand_read_window, phys, pages, s->nand_fp);
++    if (!s->nand_read_count) {
++        return false;
++    }
++    memcpy(buf, s->nand_read_window, phys);
++    return true;
+ }
+ 
+ static void bes_nand_feature_reset(BesFlashState *s)
+@@ -891,12 +914,15 @@
+         }
+         row -= row % s->nand_ppb;
+         if (row < bes_nand_rows(s)) {
+-            uint8_t ff[BES_NAND_MAX_PAGE];
++            /* 按擦除命令合并写入，返回状态之前仍须成功刷新文件。 */
++            uint32_t batch = MIN(s->nand_ppb, 64u);
++            g_autofree uint8_t *ff = g_malloc_n(batch, phys);
+             uint32_t p;
+ 
+-            memset(ff, 0xFF, phys);
+-            for (p = 0; p < s->nand_ppb; p++) {
+-                if (!bes_nand_io(s, row + p, ff, phys, true)) {
++            memset(ff, 0xFF, (size_t)batch * phys);
++            for (p = 0; p < s->nand_ppb; p += batch) {
++                uint32_t pages = MIN(batch, s->nand_ppb - p);
++                if (!bes_nand_io(s, row + p, ff, pages * phys, true)) {
+                     *st |= NAND_ST_EFAIL;
+                     break;
+                 }
+@@ -1291,6 +1317,7 @@
+     bes_nand_feature_reset(s);
+     s->nand_load_active = false;
+     s->nand_dpd = false;
++    s->nand_read_count = 0;
+     memset(s->nand_cache, 0xFF, sizeof(s->nand_cache));
+ }
+ 

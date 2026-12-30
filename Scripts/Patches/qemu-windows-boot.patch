@@ -1,0 +1,62 @@
+diff --git a/hw/arm/best1503.c b/hw/arm/best1503.c
+--- a/hw/arm/best1503.c
++++ b/hw/arm/best1503.c
+@@ -626,6 +626,9 @@
+         int i;
+ 
+         pmu = qdev_new(TYPE_BES_PMU);
++        if (g_str_equal(board->name, "p65")) {
++            qdev_prop_set_uint32(pmu, "boot-wdt-ms", 120000);
++        }
+         for (i = 0; i < ARRAY_SIZE(board->gpadc_mv); i++) {
+             wired |= board->gpadc_mv[i] != 0;
+         }
+diff --git a/include/hw/misc/bes_pmu.h b/include/hw/misc/bes_pmu.h
+--- a/include/hw/misc/bes_pmu.h
++++ b/include/hw/misc/bes_pmu.h
+@@ -53,6 +53,8 @@
+     uint16_t chg_events;        /* 0x5E AC_ON_DET_IN / _OUT latches */
+     qemu_irq irq;               /* PMU_IRQn */
+     qemu_irq charger_irq;       /* CHARGER_IRQn (interrupts not merged) */
++    uint32_t boot_wdt_ms;
++    int64_t boot_wdt_deadline_ms;
+     QEMUTimer *wdt_timer;       /* PMU watchdog (0x36 ms period) */
+ };
+ 
+diff --git a/hw/misc/bes_pmu.c b/hw/misc/bes_pmu.c
+--- a/hw/misc/bes_pmu.c
++++ b/hw/misc/bes_pmu.c
+@@ -107,8 +107,14 @@
+         s->regs[BES_ISPI_DEV_PMU][0][BES_PMU_REG_WDT_RESET_TIMER];
+ 
+     if ((cfg & 0x180) == 0x180 && period_ms) {
+-        timer_mod(s->wdt_timer,
+-                  qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + period_ms);
++        int64_t deadline = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + period_ms;
++
++        /* 多机冷启动时，首次挂载可能超过长看门狗周期。宽限截止时间
++         * 固定在复位时，后续喂狗不续期，关机使用的短复位保持原值。 */
++        if (period_ms >= 30000 && s->boot_wdt_ms) {
++            deadline = MAX(deadline, s->boot_wdt_deadline_ms);
++        }
++        timer_mod(s->wdt_timer, deadline);
+     } else {
+         timer_del(s->wdt_timer);
+     }
+@@ -415,6 +421,8 @@
+     s->regs[BES_ISPI_DEV_PMU][0][0x4F] = 1;
+     s->pwrkey_events = 0;
+     s->chg_events = 0;
++    s->boot_wdt_deadline_ms = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) +
++                              s->boot_wdt_ms;
+     timer_del(s->wdt_timer);
+ }
+ 
+@@ -463,6 +471,7 @@
+     DEFINE_PROP_UINT32("gpadc-ch5-mv", BesPmuState, gpadc_mv[5], 250),
+     DEFINE_PROP_UINT32("gpadc-ch6-mv", BesPmuState, gpadc_mv[6], 0),
+     DEFINE_PROP_UINT32("gpadc-ch7-mv", BesPmuState, gpadc_mv[7], 0),
++    DEFINE_PROP_UINT32("boot-wdt-ms", BesPmuState, boot_wdt_ms, 0),
+     DEFINE_PROP_UINT32("chip-id", BesPmuState, chip_id, 0x1530),
+     DEFINE_PROP_BOOL("pwrkey-irq", BesPmuState, pwrkey_irq, false),
+ };

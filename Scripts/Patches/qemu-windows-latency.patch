@@ -1,0 +1,287 @@
+diff --git a/util/main-loop.c b/util/main-loop.c
+--- a/util/main-loop.c
++++ b/util/main-loop.c
+@@ -461,6 +461,51 @@
+     }
+ }
+ 
++/* 时间较短的设备事件与网络、输入共用等待集合，避免按整毫秒舍入。 */
++static HANDLE device_deadline;
++static bool device_deadline_initialized;
++
++static void close_device_deadline(void)
++{
++    CloseHandle(device_deadline);
++}
++
++static int poll_device_deadline(GPollFD *fds, int count, int64_t ns)
++{
++    LARGE_INTEGER due;
++    int ready;
++
++    if (ns <= 0 || ns > 20 * SCALE_MS || count >= MAXIMUM_WAIT_OBJECTS - 1) {
++        return qemu_poll_ns(fds, count, ns);
++    }
++    if (!device_deadline_initialized) {
++        device_deadline_initialized = true;
++        device_deadline = CreateWaitableTimerExW(
++            NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
++            TIMER_MODIFY_STATE | SYNCHRONIZE);
++        if (device_deadline) {
++            atexit(close_device_deadline);
++        }
++    }
++    due.QuadPart = -DIV_ROUND_UP(ns, 100);
++    if (!device_deadline ||
++        !SetWaitableTimer(device_deadline, &due, 0, NULL, NULL, FALSE)) {
++        return qemu_poll_ns(fds, count, ns);
++    }
++    fds[count] = (GPollFD) {
++        .fd = (DWORD_PTR)device_deadline,
++        .events = G_IO_IN,
++    };
++    /* 保留原超时上限。仅计时器唤醒时按超时返回，不掩盖同时到达的 I/O。 */
++    ready = qemu_poll_ns(fds, count + 1, ns);
++    if (ready > 0 && fds[count].revents) {
++        ready--;
++    } else {
++        CancelWaitableTimer(device_deadline);
++    }
++    return ready;
++}
++
+ static int os_host_main_loop_wait(int64_t timeout)
+ {
+     GMainContext *context = g_main_context_default();
+@@ -523,7 +568,8 @@
+ 
+     replay_mutex_unlock();
+ 
+-    g_poll_ret = qemu_poll_ns(poll_fds, n_poll_fds + w->num, poll_timeout_ns);
++    g_poll_ret = poll_device_deadline(poll_fds, n_poll_fds + w->num,
++                                      poll_timeout_ns);
+ 
+     replay_mutex_lock();
+ 
+diff --git a/ui/vnc.h b/ui/vnc.h
+--- a/ui/vnc.h
++++ b/ui/vnc.h
+@@ -159,6 +159,8 @@
+     struct VncSurface guest;   /* guest visible surface (aka ds->surface) */
+     pixman_image_t *server;    /* vnc server surface */
+     int true_width; /* server surface width before rounding up */
++    int64_t panel_start_ms, panel_last_ms, panel_max_gap_ms;
++    unsigned panel_updates, panel_raw_frames;
+ 
+     char *id;
+     QTAILQ_ENTRY(VncDisplay) next;
+diff --git a/ui/vnc.c b/ui/vnc.c
+--- a/ui/vnc.c
++++ b/ui/vnc.c
+@@ -626,6 +626,34 @@
+     return MIN(VNC_MAX_HEIGHT, surface_height(vd->ds));
+ }
+ 
++/* 仅记录连续活动窗口，计数为面板提交次数与 RAW 入队帧数。 */
++static void vnc_panel_submit(VncDisplay *vd)
++{
++    int64_t now = qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
++    int64_t gap = now - vd->panel_last_ms;
++
++    if (!vd->panel_last_ms || gap > 500) {
++        vd->panel_start_ms = now;
++        vd->panel_updates = vd->panel_raw_frames = 0;
++        vd->panel_max_gap_ms = 0;
++    } else {
++        vd->panel_max_gap_ms = MAX(vd->panel_max_gap_ms, gap);
++    }
++    vd->panel_last_ms = now;
++    if (now - vd->panel_start_ms >= 2000) {
++        if (vd->panel_updates >= 8) {
++            info_report("Mirage panel: span=%" PRId64 "ms updates=%u "
++                        "raw-queued=%u max-gap=%" PRId64 "ms",
++                        now - vd->panel_start_ms, vd->panel_updates,
++                        vd->panel_raw_frames, vd->panel_max_gap_ms);
++        }
++        vd->panel_start_ms = now;
++        vd->panel_updates = vd->panel_raw_frames = 0;
++        vd->panel_max_gap_ms = 0;
++    }
++    vd->panel_updates++;
++}
++
+ static void vnc_set_area_dirty(DECLARE_BITMAP(dirty[VNC_MAX_HEIGHT],
+                                VNC_MAX_WIDTH / VNC_DIRTY_PIXELS_PER_BIT),
+                                VncDisplay *vd,
+@@ -633,6 +661,10 @@
+ {
+     int width = vnc_width(vd);
+     int height = vnc_height(vd);
++
++    if (dirty == vd->guest.dirty && !QTAILQ_EMPTY(&vd->clients)) {
++        vnc_panel_submit(vd);
++    }
+ 
+     /* this is needed this to ensure we updated all affected
+      * blocks if x % VNC_DIRTY_PIXELS_PER_BIT != 0 */
+@@ -929,6 +961,11 @@
+     VncDisplay *vd = vs->vd;
+ 
+     row = vnc_server_fb_ptr(vd, x, y);
++    if (!x && vs->write_pixels == vnc_write_pixels_copy &&
++        w * VNC_SERVER_FB_BYTES == vnc_server_fb_stride(vd)) {
++        vnc_write(vs, row, (size_t)h * vnc_server_fb_stride(vd));
++        return 1;
++    }
+     for (i = 0; i < h; i++) {
+         vs->write_pixels(vs, row, w * VNC_SERVER_FB_BYTES);
+         row += vnc_server_fb_stride(vd);
+@@ -1130,6 +1167,61 @@
+     return false;
+ }
+ 
++/* 小屏原始像素无需编码。同步提交一个变化区域，复用原有的发送队列和限流。 */
++static bool vnc_send_panel_rect(VncState *vs)
++{
++    VncDisplay *vd = vs->vd;
++    int w = vd->true_width, h = pixman_image_get_height(vd->server);
++    int top = h, bottom = 0, left = w, right = 0;
++    int y, cols;
++
++    if (vs->vnc_encoding != VNC_ENCODING_RAW ||
++        vs->write_pixels != vnc_write_pixels_copy ||
++        w <= 0 || w > 512 || h <= 0 || h > 640 ||
++        vs->client_width != w || vs->client_height != h ||
++        !vs->ioc || vs->abort) {
++        return false;
++    }
++
++    /* 按真实面板尺寸裁剪，最后一列可能包含对齐填充。 */
++    cols = DIV_ROUND_UP(w, VNC_DIRTY_PIXELS_PER_BIT);
++    for (y = 0; y < h; y++) {
++        int first = find_first_bit(vs->dirty[y], cols);
++        int last;
++
++        if (first == cols) {
++            continue;
++        }
++        last = find_last_bit(vs->dirty[y], cols);
++        left = MIN(left, first * VNC_DIRTY_PIXELS_PER_BIT);
++        right = MAX(right, (last + 1) * VNC_DIRTY_PIXELS_PER_BIT);
++        top = MIN(top, y);
++        bottom = y + 1;
++    }
++    if (bottom <= top) {
++        return false;
++    }
++    right = MIN(right, w);
++    memset(&vs->dirty[top], 0, (bottom - top) * sizeof(vs->dirty[0]));
++
++    vnc_lock_output(vs);
++    vnc_write_u8(vs, VNC_MSG_SERVER_FRAMEBUFFER_UPDATE);
++    vnc_write_u8(vs, 0);
++    vnc_write_u16(vs, 1);
++    vnc_framebuffer_update(vs, left, top, right - left, bottom - top,
++                           VNC_ENCODING_RAW);
++    vnc_raw_send_framebuffer_update(vs, left, top, right - left, bottom - top);
++    if (vs->update == VNC_STATE_UPDATE_FORCE) {
++        vs->force_update_offset = vs->output.offset;
++    }
++    vs->update = VNC_STATE_UPDATE_NONE;
++    vs->has_dirty = 0;
++    vd->panel_raw_frames++;
++    vnc_unlock_output(vs);
++    vnc_flush(vs);
++    return true;
++}
++
+ static int vnc_update_client(VncState *vs, int has_dirty)
+ {
+     VncDisplay *vd = vs->vd;
+@@ -1158,6 +1250,9 @@
+      * happening in parallel don't disturb us, the next pass will
+      * send them to the client.
+      */
++    if (vnc_send_panel_rect(vs)) {
++        return 1;
++    }
+     job = vnc_job_new(vs);
+ 
+     height = pixman_image_get_height(vd->server);
+diff --git a/hw/misc/bes_lcdc.c b/hw/misc/bes_lcdc.c
+--- a/hw/misc/bes_lcdc.c
++++ b/hw/misc/bes_lcdc.c
+@@ -343,9 +343,10 @@
+         return;
+     }
+ 
+-    line = g_new(uint32_t, ow);
+-    src = g_malloc(ow * 4);
++    /* 最后一行是各图层共用的读取缓冲区，合成结果直接写入 GRAM。 */
++    src = (uint8_t *)(s->gram + (size_t)s->panel_w * s->panel_h);
+     for (y = 0; y < oh; y++) {
++        line = &s->gram[(s->win_y0 + y) * s->panel_w + s->win_x0];
+         for (x = 0; x < ow; x++) {
+             line[x] = bg;
+         }
+@@ -369,8 +370,21 @@
+                                lcdc_reg(s, r->fb) + (y - ly) * stride,
+                                MEMTXATTRS_UNSPECIFIED, src,
+                                (x1 - x0) * bpp);
++            /* 不透明图层以固定像素格式整行展开，无需逐像素混合。 */
++            if (fmt == 0) {
++                for (x = x0; x < x1; x++) {
++                    line[x] = lcdc_pixel(src + (x - x0) * 2, 0);
++                }
++                continue;
++            }
++            if (fmt == 2) {
++                for (x = x0; x < x1; x++) {
++                    line[x] = lcdc_pixel(src + (x - x0) * 3, 2);
++                }
++                continue;
++            }
+             for (x = x0; x < x1; x++) {
+-                uint32_t px = lcdc_pixel(src + (x - x0) * bpp, fmt);
++                uint32_t px = lcdc_pixel(src + (x - x0) * 4, 4);
+                 uint32_t a = px >> 24;
+ 
+                 if (a == 0xFF) {
+@@ -389,11 +403,7 @@
+                 }
+             }
+         }
+-        memcpy(&s->gram[(s->win_y0 + y) * s->panel_w + s->win_x0],
+-               line, ow * 4);
+-    }
+-    g_free(src);
+-    g_free(line);
++    }
+     bes_lcdc_show(s, s->win_x0, s->win_y0, ow, oh);
+     trace_bes_lcdc_frame(ow, oh, s->win_x0, s->win_y0);
+ }
+@@ -416,12 +426,13 @@
+         qemu_log_mask(LOG_GUEST_ERROR, "bes.lcdc: frame start while busy\n");
+         return;
+     }
++    /* 传输时长从启动寄存器写入起算，包含主机合成开销。 */
++    int64_t deadline = qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + s->frame_us;
+     s->frame_busy = true;
+     if (s->display_on && !s->sleeping) {
+         bes_lcdc_compose(s);
+     }
+-    timer_mod(s->frame_timer,
+-              qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + s->frame_us);
++    timer_mod(s->frame_timer, deadline);
+ }
+ 
+ /* ---- registers ---- */
+@@ -505,7 +516,7 @@
+     s->frame_timer = timer_new_us(QEMU_CLOCK_VIRTUAL, bes_lcdc_frame_done, s);
+     s->con = qemu_graphic_console_create(dev, 0, &bes_lcdc_gfx_ops, s);
+     qemu_console_resize(s->con, s->panel_w, s->panel_h);
+-    s->gram = g_new0(uint32_t, s->panel_w * s->panel_h);
++    s->gram = g_new0(uint32_t, (size_t)s->panel_w * (s->panel_h + 1ULL));
+ }
+ 
+ static void bes_lcdc_init(Object *obj)

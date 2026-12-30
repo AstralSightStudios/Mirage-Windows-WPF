@@ -1,0 +1,91 @@
+diff --git a/ui/console.c b/ui/console.c
+--- a/ui/console.c
++++ b/ui/console.c
+@@ -727,6 +727,77 @@
+     return 0;
+ }
+ 
++/* 每次启动独占一个映射。帧序号为奇数时正在写入，偶数表示完整快照。 */
++typedef struct MiragePanel {
++    volatile LONG sequence;
++    uint32_t width, height, stride;
++    uint8_t reserved[48];
++    uint8_t pixels[1024 * 1024 * 4];
++} MiragePanel;
++
++static MiragePanel *mirage_panel_open(void)
++{
++    static bool initialized;
++    static MiragePanel *panel;
++    const char *name;
++    HANDLE mapping;
++
++    if (initialized) {
++        return panel;
++    }
++    initialized = true;
++    name = getenv("MIRAGE_PANEL_NAME");
++    if (!name || !g_str_has_prefix(name, "Local\\MiragePanel-")) {
++        return NULL;
++    }
++    mapping = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE,
++                                 0, sizeof(MiragePanel), name);
++    if (!mapping) {
++        return NULL;
++    }
++    if (GetLastError() != ERROR_ALREADY_EXISTS) {
++        panel = MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, sizeof(*panel));
++    }
++    if (!panel) {
++        CloseHandle(mapping);
++        warn_report("Cannot create Mirage shared panel");
++    }
++    /* 映射和命名句柄与模拟器进程同寿命，支持前端重新连接。 */
++    return panel;
++}
++
++static void mirage_panel_update(DisplaySurface *surface)
++{
++    MiragePanel *p = mirage_panel_open();
++    int w, h, stride, y;
++    const uint8_t *src;
++
++    if (!p || !surface ||
++        (surface_format(surface) != PIXMAN_x8r8g8b8 &&
++         surface_format(surface) != PIXMAN_a8r8g8b8)) {
++        return;
++    }
++    w = surface_width(surface);
++    h = surface_height(surface);
++    stride = surface_stride(surface);
++    src = surface_data(surface);
++    if (!src || w < 1 || w > 1024 || h < 1 || h > 1024 || stride < w * 4) {
++        return;
++    }
++    InterlockedIncrement(&p->sequence);
++    p->width = w;
++    p->height = h;
++    p->stride = w * 4;
++    if (stride == w * 4) {
++        memcpy(p->pixels, src, (size_t)h * stride);
++    } else {
++        for (y = 0; y < h; y++) {
++            memcpy(p->pixels + y * w * 4, src + y * stride, w * 4);
++        }
++    }
++    InterlockedIncrement(&p->sequence);
++}
++
+ void qemu_console_update(QemuConsole *con, int x, int y, int w, int h)
+ {
+     DisplayState *s = con->ds;
+@@ -741,6 +812,9 @@
+     w = MIN(w, width - x);
+     h = MIN(h, height - y);
+ 
++    if (con->index == 0 && w > 0 && h > 0) {
++        mirage_panel_update(con->surface);
++    }
+     dpy_gfx_update_texture(con, con->surface, x, y, w, h);
+     QLIST_FOREACH(dcl, &s->listeners, next) {
+         if (con != dcl->con) {
