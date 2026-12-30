@@ -8,7 +8,9 @@
 
 1. 安装 [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0)，从 [Releases](https://github.com/SXM081115/Mirage-Windows-WPF/releases) 下载 `Mirage-Windows-WPF-x64.zip`。开发构建可从 [Actions](https://github.com/SXM081115/Mirage-Windows-WPF/actions/workflows/release.yml) 的成功记录下载。
 2. 完整解压后保留 `backend` 和 `qemu` 目录。切换前端前，在原窗口正常关闭正在运行的模拟设备。
-3. 运行 `Mirage.exe`，选择已有设备，或在固件库导入本地完整 OTA 包再新建设备。默认设备库为 `%LOCALAPPDATA%\Mirage`，沿用 MirageKit 配置。固件需自行提供。
+3. 运行 `Mirage.exe`，选择已有设备，或打开固件中心。在线固件页可筛选机型与版本，从 [MiWear Firmware Archives](https://github.com/AstralSightStudios/MiWearFirmwareArchives/releases) 下载完整包，校验 SHA-256 后导入并新建设备。也可在本地固件页导入完整 OTA 包或解压目录。默认设备库为 `%LOCALAPPDATA%\Mirage`，沿用 MirageKit 配置，发行包不含固件。
+
+左上角可切换深浅外观，默认深色。缩放栏左侧的旋转按钮每次逆时针旋转 90°，触控与截图随屏幕方向调整。模拟区右侧按机型显示实体键，底部提供 AstroBox 连接。
 
 F5 启动或关闭选中的设备，Ctrl+F 搜索，Ctrl+S 保存截图。文件页在关机时读取离线分区，运行时通过 NSH 操作文件。AstroBox 按钮调用已安装的外部客户端。关闭 WPF 窗口后，运行中的设备会保留。
 

@@ -44,6 +44,7 @@ sealed class HostClient : IDisposable
     readonly string key = Guid.NewGuid().ToString();
     readonly NamedPipeServerStream commands, events;
     readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> pending = new();
+    readonly SemaphoreSlim operation = new(1, 1);
     readonly Channel<string> outgoing = Channel.CreateUnbounded<string>(new() { SingleReader = true });
     readonly CancellationTokenSource cancel = new();
     Process? child;
@@ -123,6 +124,9 @@ sealed class HostClient : IDisposable
     public async Task<T> Call<T>(string op, string? device = null, string? text = null, string? key = null,
         string? volume = null, string? path = null, bool? shell = null, bool? bluetooth = null)
     {
+        // 与 MirageHost 的操作锁保持一致。按键抬起前可继续轮询状态与传输画面。
+        bool exclusive = op is not ("states" or "panel" or "archive" or "refreshArchive");
+        if (exclusive) await operation.WaitAsync(cancel.Token);
         int id = Interlocked.Increment(ref number);
         var reply = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         pending[id] = reply;
@@ -132,7 +136,11 @@ sealed class HostClient : IDisposable
                 throw new IOException("服务已断开");
             return (await reply.Task).Deserialize<T>(Json)!;
         }
-        finally { pending.TryRemove(id, out _); }
+        finally
+        {
+            pending.TryRemove(id, out _);
+            if (exclusive) operation.Release();
+        }
     }
 
     public void Touch(string device, int x, int y, bool down) =>

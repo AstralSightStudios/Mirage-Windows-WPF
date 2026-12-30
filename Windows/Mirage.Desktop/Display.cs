@@ -20,6 +20,8 @@ public partial class MainWindow
     long bootTime;
     readonly Dictionary<string, (string Panel, long Elapsed)> firstPicture = new();
     bool pressed, autoFit = true;
+    readonly Dictionary<string, int> angles = new();
+    int angle;
     double scale = 1;
     int lastX, lastY;
 
@@ -98,7 +100,7 @@ public partial class MainWindow
             if (elapsed < 1000) return;
             // 共享区每次提交递增两次。最小化和休眠产生的长间隔不计入统计。
             var frames = unchecked(panel.Sequence - startSequence) / 2;
-            Rate.Text = elapsed > 2500 ? "" : $"QEMU {frames * 1000d / elapsed:F0}   ·   WPF {updates * 1000d / elapsed:F0}";
+            Rate.Text = elapsed > 2500 ? "" : $"模拟器 {frames * 1000d / elapsed:F0}   ·   界面 {updates * 1000d / elapsed:F0}";
         }
         updates = 0;
         startSequence = panel.Sequence;
@@ -111,14 +113,34 @@ public partial class MainWindow
         catch (Exception ex) { if (name == panelName) Message.Text = ex.Message; }
     }
 
+    void SetRotation(int degrees)
+    {
+        angle = degrees;
+        Chassis.LayoutTransform = new RotateTransform(angle);
+        Standby.LayoutTransform = new RotateTransform(-angle);
+    }
+
+    void RotateScreen(object sender, RoutedEventArgs e)
+    {
+        if (Device is not { } d) return;
+        ReleaseFinger();
+        angles[d.Id] = (angle + 270) % 360;
+        SetRotation(angles[d.Id]);
+        ResizePanel();
+        Viewport.ScrollToHorizontalOffset(0);
+        Viewport.ScrollToVerticalOffset(0);
+    }
+
     void ResizePanel()
     {
-        if (Device is not { } d || !IsLoaded) return;
+        if (Device is not { } d || Viewport.ActualWidth <= 0 || Viewport.ActualHeight <= 0) return;
         int w = panel?.Image?.PixelWidth ?? Math.Max(1, d.Width);
         int h = panel?.Image?.PixelHeight ?? Math.Max(1, d.Height);
+        var (viewWidth, viewHeight) = angle % 180 == 0 ? (w, h) : (h, w);
         if (autoFit)
         {
-            double fit = Math.Min((Viewport.ActualWidth - 68) / w, (Viewport.ActualHeight - 68) / h);
+            double fit = Math.Min((Viewport.ActualWidth - 48) / viewWidth,
+                (Viewport.ActualHeight - 48) / viewHeight);
             scale = Math.Clamp(fit, 0.25, 2.5);
         }
         double radius = (d.Circle ? Math.Min(w, h) / 2.0 : d.Radius) * scale;
@@ -127,7 +149,7 @@ public partial class MainWindow
         PanelArea.Clip = new RectangleGeometry(new Rect(0, 0, w * scale, h * scale), radius, radius);
         Chassis.CornerRadius = new CornerRadius(radius + 8);
         ScaleText.Text = $"{scale:P0}";
-        Resolution.Text = $"{w} × {h}";
+        Resolution.Text = $"{viewWidth} × {viewHeight}";
     }
 
     void StageSizeChanged(object sender, SizeChangedEventArgs e) { if (autoFit) ResizePanel(); }
@@ -149,6 +171,7 @@ public partial class MainWindow
     void PointAt(MouseEventArgs e)
     {
         if (panel?.Image is not { } frame || Device == null || !pressed) return;
+        // WPF 已将鼠标位置逆变换到旋转前的设备坐标系。
         var p = e.GetPosition(PanelArea);
         int x = Math.Clamp((int)(p.X * frame.PixelWidth / PanelArea.ActualWidth), 0, frame.PixelWidth - 1);
         int y = Math.Clamp((int)(p.Y * frame.PixelHeight / PanelArea.ActualHeight), 0, frame.PixelHeight - 1);
@@ -175,13 +198,15 @@ public partial class MainWindow
         if (save.ShowDialog(this) != true || panel?.Image is not { } image) return;
         var copy = image.Clone();
         copy.Freeze();
+        int orientation = angle;
         try
         {
             await Task.Run(() =>
             {
                 using var file = File.Create(save.FileName);
                 var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(copy));
+                BitmapSource frame = orientation == 0 ? copy : new TransformedBitmap(copy, new RotateTransform(orientation));
+                encoder.Frames.Add(BitmapFrame.Create(frame));
                 encoder.Save(file);
             });
             Message.Text = "已保存截图  ·  " + save.FileName;

@@ -31,7 +31,7 @@ if [ "${MIRAGE_QEMU_WINDOWS:-}" = 1 ]; then
         *w/crlf*) patch_crlf=true ;;
         *w/lf*) patch_crlf=false ;;
     esac
-    patches="$patches qemu-windows-boot.patch qemu-windows-display.patch qemu-windows-bluetooth.patch qemu-windows-nand.patch qemu-windows-latency.patch qemu-windows-panel.patch"
+    patches="$patches qemu-windows-boot.patch qemu-windows-display.patch qemu-windows-bluetooth.patch qemu-windows-nand.patch qemu-windows-latency.patch qemu-windows-panel.patch qemu-windows-io.patch"
 fi
 for name in $patches; do
     if apply_qemu_patch --reverse --check "$patch_dir/$name" 2>/dev/null; then

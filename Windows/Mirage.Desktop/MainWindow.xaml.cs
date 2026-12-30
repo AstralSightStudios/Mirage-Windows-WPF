@@ -41,15 +41,30 @@ public partial class MainWindow : Window
     string libraryRoot = "";
     bool busy, online, binding, polling, closing;
     readonly Dictionary<string, StringBuilder> history = new();
+    readonly HashSet<(string Device, string Key)> pressedKeys = new();
     readonly Dictionary<string, Decoder> decoders = new();
 
     public MainWindow()
     {
         InitializeComponent();
+        ThemeButton();
         host.ConsoleBytes += (id, bytes) => Dispatcher.InvokeAsync(() => Append(id, bytes), DispatcherPriority.Background);
         host.Lost += reason => Dispatcher.InvokeAsync(() => Disconnect(reason));
         poll.Tick += Poll;
         SetSelection(null);
+    }
+
+    void ThemeButton()
+    {
+        var dark = ((App)Application.Current).Dark;
+        ThemeIcon.Text = dark ? "\uE706" : "\uE708";
+        ThemeLabel.Text = dark ? "浅色" : "深色";
+    }
+
+    void ToggleTheme(object sender, RoutedEventArgs e)
+    {
+        if (!((App)Application.Current).SwitchTheme()) Message.Text = "外观已切换，无法保存偏好";
+        ThemeButton();
     }
 
     async void LoadedWindow(object sender, RoutedEventArgs e)
@@ -177,13 +192,16 @@ public partial class MainWindow : Window
 
     void SetSelection(DeviceRow? row)
     {
+        ReleaseFinger();
         StopPanel();
         if (bootDevice != row?.Model.Id) bootDevice = null;
         selected = row;
         autoFit = true;
         var d = Device;
         TitleText.Text = d?.Name ?? "设备工作台";
-        Subtitle.Text = d == null ? "Mirage" : $"{d.Model}   ·   HyperOS {d.Version}";
+        BoardCode.Text = d?.Profile.ToUpperInvariant() ?? "";
+        Subtitle.Text = d == null ? "Mirage" : $"{d.Chip}    /    HyperOS {d.Version}";
+        SetRotation(d == null ? 0 : angles.GetValueOrDefault(d.Id));
         Resolution.Text = d == null ? "" : $"{d.Width} × {d.Height}";
         Chassis.Visibility = ZoomBar.Visibility = Show(d != null);
         Empty.Visibility = Show(d == null);
@@ -201,15 +219,42 @@ public partial class MainWindow : Window
         {
             Fields(Details, ("机型", d.Profile), ("系统", "HyperOS " + d.Version), ("处理器", d.Chip),
                 ("存储", d.Storage), ("序列号", d.Serial), ("蓝牙地址", d.Address));
-            foreach (var key in d.Buttons)
-            {
-                var button = new Button { Content = key.Title, Margin = new Thickness(3, 3, 3, 3) };
-                button.Click += async (_, _) => await Action("button", key.Key);
-                Hardware.Children.Add(button);
-            }
+            ConfigureHardware(d);
             ResizePanel();
         }
         UpdateState();
+    }
+
+    void ConfigureHardware(Device d)
+    {
+        foreach (var key in d.Buttons)
+        {
+            var label = key.Title.ToLowerInvariant() switch
+            {
+                "upper button" => "上键", "power key" or "power button" => "电源键",
+                "side button" => "侧键", "crown" => "表冠", _ => key.Title
+            };
+            var button = new Button
+            {
+                Content = label, Style = (Style)FindResource("Glass"), ToolTip = label,
+                Margin = new Thickness(0, 8, 12, 8), Padding = new Thickness(2, 10, 2, 10),
+                Width = 52, MinHeight = 42, FontSize = 13
+            };
+            button.Click += async (_, _) => await PressHardware(d.Id, key.Key);
+            Hardware.Children.Add(button);
+        }
+    }
+
+    async Task PressHardware(string device, string key)
+    {
+        // 按下到抬起期间只拦截同一台设备的同一按键，设备列表保持可用。
+        if (!online || busy || Device?.Id != device || !Hardware.IsEnabled || !pressedKeys.Add((device, key))) return;
+        try { await host.Call<State>("button", device, key); }
+        catch (Exception ex)
+        {
+            if (online && Device?.Id == device) Message.Text = "按键发送失败  ·  " + ex.Message;
+        }
+        finally { pressedKeys.Remove((device, key)); }
     }
 
     void Apply(State s)
@@ -261,7 +306,9 @@ public partial class MainWindow : Window
         foreach (var f in fields)
         {
             var line = new DockPanel { Margin = new Thickness(0, 5, 0, 5) };
-            line.Children.Add(new TextBlock { Text = f.Label, Width = 82, Foreground = (Brush)FindResource("Muted"), FontSize = 13 });
+            var label = new TextBlock { Text = f.Label, Width = 82, FontSize = 13 };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            line.Children.Add(label);
             line.Children.Add(new TextBlock { Text = f.Value, TextAlignment = TextAlignment.Right, FontSize = 13,
                 TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = f.Value });
             panel.Children.Add(line);
@@ -346,7 +393,7 @@ public partial class MainWindow : Window
     void ShowTab(FrameworkElement view, Button tab)
     {
         foreach (var page in new FrameworkElement[] { Info, Terminal, Files }) page.Visibility = Show(page == view);
-        foreach (var b in new[] { InfoButton, ConsoleButton, FilesButton }) b.Style = (Style)FindResource(b == tab ? "Primary" : "Flat");
+        foreach (var b in new[] { InfoButton, ConsoleButton, FilesButton }) b.Style = (Style)FindResource(b == tab ? "Dark" : "Flat");
     }
 
     void InfoTab(object sender, RoutedEventArgs e) => ShowTab(Info, InfoButton);

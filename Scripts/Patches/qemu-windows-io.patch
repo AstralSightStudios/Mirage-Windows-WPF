@@ -1,0 +1,82 @@
+diff --git a/io/channel-watch.c b/io/channel-watch.c
+--- a/io/channel-watch.c
++++ b/io/channel-watch.c
+@@ -38,6 +38,7 @@
+     QIOChannel *ioc;
+     SOCKET socket;
+     int revents;
++    gint64 next_read_probe;
+     GIOCondition condition;
+ };
+ 
+@@ -122,6 +123,22 @@
+         return 0;
+     }
+ 
++    /*
++     * WSAEventSelect 已将网络事件加入 GLib 等待集合。设备定时器单独
++     * 唤醒时，跳过空闲读连接的系统调用。首次检查、事件到达和上次
++     * 未读完时仍立即检查。共享事件被其他监听者取走时保留周期复查。
++     */
++    if ((ssource->condition & G_IO_IN) &&
++        !(ssource->condition & (G_IO_OUT | G_IO_PRI))) {
++        gint64 now = g_source_get_time(source);
++
++        if (!ssource->fd.revents && !ssource->revents &&
++            now < ssource->next_read_probe) {
++            return FALSE;
++        }
++        ssource->next_read_probe = now + 8000;
++    }
++
+     FD_ZERO(&rfds);
+     FD_ZERO(&wfds);
+     FD_ZERO(&xfds);
+@@ -295,6 +312,7 @@
+     ssource->condition = condition;
+     ssource->socket = _get_osfhandle(sockfd);
+     ssource->revents = 0;
++    ssource->next_read_probe = 0;
+ 
+     ssource->fd.fd = (gintptr)ioc->event;
+     ssource->fd.events = G_IO_IN;
+diff --git a/util/aio-win32.c b/util/aio-win32.c
+--- a/util/aio-win32.c
++++ b/util/aio-win32.c
+@@ -203,7 +203,9 @@
+         }
+     }
+ 
+-    if (select(0, &rfds, &wfds, NULL, &tv0) > 0) {
++    /* 仅挂有事件句柄的上下文没有可供 Winsock 查询的套接字。 */
++    if ((rfds.fd_count || wfds.fd_count) &&
++        select(0, &rfds, &wfds, NULL, &tv0) > 0) {
+         QLIST_FOREACH_RCU(node, &ctx->aio_handlers, node) {
+             node->pfd.revents = 0;
+             if (FD_ISSET(node->pfd.fd, &rfds)) {
+diff --git a/util/qemu-timer.c b/util/qemu-timer.c
+--- a/util/qemu-timer.c
++++ b/util/qemu-timer.c
+@@ -461,13 +461,20 @@
+ {
+     QEMUTimerList *timer_list = ts->timer_list;
+     bool rearm;
++    bool postponed;
+ 
+     qemu_mutex_lock(&timer_list->active_timers_lock);
+-    timer_del_locked(timer_list, ts);
++    /* 队首推迟时已有的等待只会提前结束，仍按新期限排序并保留回放通知。 */
++    postponed = timer_list->active_timers == ts &&
++                expire_time >= ts->expire_time &&
++                replay_mode == REPLAY_MODE_NONE;
++    if (ts->expire_time != -1) {
++        timer_del_locked(timer_list, ts);
++    }
+     rearm = timer_mod_ns_locked(timer_list, ts, expire_time);
+     qemu_mutex_unlock(&timer_list->active_timers_lock);
+ 
+-    if (rearm) {
++    if (rearm && !postponed) {
+         timerlist_rearm(timer_list);
+     }
+ }

@@ -9,6 +9,7 @@ final class DeviceHost {
     let library: MirageLibrary
     var sessions: [UUID: DeviceSession] = [:]
     private(set) var busy = false
+    private var refreshingArchive = false
 
     init(pipe: Pipe) throws {
         self.pipe = pipe
@@ -27,6 +28,8 @@ final class DeviceHost {
             switch r.op {
             case "states":
                 value = sessions.values.map { state($0) }
+            case "archive", "refreshArchive":
+                value = try await archive(refresh: r.op == "refreshArchive")
             case "panel":
                 if let id = r.device { sessions[id]?.useSharedPanel(r.value) }
                 value = true
@@ -65,6 +68,38 @@ final class DeviceHost {
             pipe.send(["device": id.uuidString, "console": data.base64EncodedString()])
         }
         return session
+    }
+
+    // 目录刷新不占用设备操作锁，下载期间仍可操作已有设备。
+    private func archive(refresh: Bool) async throws -> Object {
+        let client = FirmwareArchiveClient(library: library)
+        let releases: [ArchiveRelease]
+        let fetched: Date
+        if refresh {
+            guard !refreshingArchive else { throw MirageError.invalid("固件目录正在刷新") }
+            refreshingArchive = true
+            defer { refreshingArchive = false }
+            releases = try await client.fetch()
+            fetched = Date()
+        } else if let cached = client.cached() {
+            (releases, fetched) = cached
+        } else {
+            return ["updated": 0, "entries": [] as [Object]]
+        }
+        let profiles = library.profiles()
+        let entries: [Object] = releases.map { release in
+            let profile = profiles.first { $0.runs(product: release.product) }
+            let full = release.fullPackage
+            return [
+                "tag": release.tag, "product": release.product, "model": release.marketingName,
+                "version": release.version, "notes": release.notes,
+                "published": Int(release.publishedAt.timeIntervalSince1970),
+                "hardware": profile.map { $0.name + " · " + $0.chip } ?? "",
+                "name": full?.name ?? "", "size": full?.size ?? 0,
+                "sha256": full?.sha256 ?? "", "url": full?.downloadURL.absoluteString ?? ""
+            ]
+        }
+        return ["updated": Int(fetched.timeIntervalSince1970), "entries": entries]
     }
 
     private func catalog() -> Object {

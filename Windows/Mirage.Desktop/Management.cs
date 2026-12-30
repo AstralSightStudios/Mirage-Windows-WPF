@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using Microsoft.Win32;
 
 namespace Mirage.Desktop;
 
@@ -101,7 +100,9 @@ public partial class MainWindow
         var profile = new ComboBox { DisplayMemberPath = "Title", HorizontalAlignment = HorizontalAlignment.Stretch };
         if (editing == null)
         {
-            sheet.Add(fw, "本地固件");
+            sheet.Add(fw, "已安装固件");
+            var browse = sheet.Add(new Button { Content = "浏览在线固件  ↗", HorizontalAlignment = HorizontalAlignment.Left });
+            browse.Click += (_, e) => { sheet.Close(); FirmwareClick(this, e); };
             sheet.Add(profile, "硬件配置");
         }
         var shell = sheet.Add(new CheckBox { Content = "开机启动 NSH 终端", IsChecked = editing?.Shell ?? true });
@@ -140,57 +141,40 @@ public partial class MainWindow
         });
     }
 
-    async void FirmwareClick(object sender, RoutedEventArgs e)
+
+    FirmwareWindow? archives;
+
+    void FirmwareClick(object sender, RoutedEventArgs e)
     {
-        if (busy || !online) return;
-        var sheet = new Sheet(this, "本地固件库");
-        var list = sheet.Add(new ListBox { ItemsSource = firmware, DisplayMemberPath = "Title", Height = 220, SelectedIndex = 0,
-            ItemContainerStyle = (Style)FindResource("Row") });
-        var detail = sheet.Add(new TextBlock { Style = (Style)FindResource("Small") });
-        var bar = sheet.Add(new WrapPanel());
-        string op = "";
-        Button Pick(string label, string code)
+        if (!online || busy) return;
+        if (archives != null)
         {
-            var b = new Button { Content = label, Padding = new Thickness(9, 6, 9, 6) };
-            b.Click += (_, _) => { op = code; sheet.DialogResult = true; };
-            bar.Children.Add(b);
-            return b;
-        }
-        Pick("导入文件", "file");
-        Pick("导入目录", "dir");
-        var remove = Pick("删除", "remove");
-        var create = Pick("新建设备", "create");
-        create.Style = (Style)FindResource("Primary");
-        void Update()
-        {
-            var f = list.SelectedItem as Firmware;
-            detail.Text = f == null ? "可从本地完整 OTA 包或已解压目录导入固件。" :
-                $"{f.Id}\n{f.Size / 1048576d:N1} MB   ·   {f.Profiles.Length} 个匹配的硬件配置";
-            remove.IsEnabled = f != null;
-            create.IsEnabled = f?.Profiles.Length > 0;
-        }
-        list.SelectionChanged += (_, _) => Update();
-        Update();
-        if (sheet.ShowDialog() != true) return;
-        var selectedFw = list.SelectedItem as Firmware;
-        if (op == "create") { DeviceSheet(null, selectedFw); return; }
-        if (op == "remove" && selectedFw != null)
-        {
-            if (Confirm($"从本地固件库删除 {selectedFw.Title}？"))
-                await Work("正在删除固件…", async () => { await host.Call<bool>("removeFirmware", text: selectedFw.Id); await Reload(); });
+            if (archives.WindowState == WindowState.Minimized) archives.WindowState = WindowState.Normal;
+            archives.Activate();
             return;
         }
-        var file = new OpenFileDialog { Filter = "完整 OTA 固件|*.zip;*.bin|所有文件|*.*" };
-        var folder = new OpenFolderDialog();
-        string? source = op == "file" ? (file.ShowDialog(this) == true ? file.FileName : null)
-            : (folder.ShowDialog(this) == true ? folder.FolderName : null);
-        if (source == null) return;
-        string? imported = null;
-        await Work("正在解析本地固件…", async () =>
-        {
-            imported = await host.Call<string>("import", text: source);
-            await Reload();
-        }, "固件已导入");
-        if (firmware.FirstOrDefault(f => f.Id == imported) is { } ready) DeviceSheet(null, ready);
+        archives = new FirmwareWindow(this, host, libraryRoot, firmware);
+        archives.Closed += (_, _) => archives = null;
+        archives.Show();
     }
+
+    internal async Task<(Firmware[] Catalog, string? Imported)> ChangeFirmware(string operation, string value)
+    {
+        if (busy || !online) throw new IOException("设备服务正忙或已断开，请稍后重试");
+        SetBusy(true, operation == "import" ? "正在导入固件…" : "正在删除固件…");
+        try
+        {
+            string? imported = null;
+            if (operation == "import") imported = await host.Call<string>(operation, text: value);
+            else await host.Call<bool>(operation, text: value);
+            firmware = (await host.Call<Catalog>("catalog")).Firmware;
+            Message.Text = "固件库已更新";
+            return (firmware, imported);
+        }
+        catch { Message.Text = "固件库操作失败"; throw; }
+        finally { SetBusy(false); }
+    }
+
+    internal bool CanCreate => online && !busy;
+    internal void CreateFrom(Firmware fw) => DeviceSheet(null, fw);
 }

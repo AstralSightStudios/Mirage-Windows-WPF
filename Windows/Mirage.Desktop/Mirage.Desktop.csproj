@@ -13,4 +13,7 @@
     <NuGetAudit>false</NuGetAudit>
     <RestoreSources>$(MSBuildProjectDirectory)</RestoreSources>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Mirage.ico"/>
+  </ItemGroup>
 </Project>

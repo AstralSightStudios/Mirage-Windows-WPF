@@ -3,38 +3,42 @@
  Title="Mirage" Width="1280" Height="850" MinWidth="1020" MinHeight="680" WindowStartupLocation="CenterScreen"
  Loaded="LoadedWindow" Closing="ClosingWindow" Closed="ClosedWindow" PreviewKeyDown="Shortcut">
  <Grid>
-  <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition/><RowDefinition Height="34"/></Grid.RowDefinitions>
-  <Grid.ColumnDefinitions><ColumnDefinition Width="252"/><ColumnDefinition/><ColumnDefinition Width="312" x:Name="Rail"/></Grid.ColumnDefinitions>
-  <Border Grid.ColumnSpan="3" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1"/>
-  <DockPanel Margin="19,0,12,0" VerticalAlignment="Center">
-   <Border Background="#073D41" CornerRadius="10" Width="35" Height="35">
-    <Canvas Width="24" Height="24">
-     <Path Fill="#62E4C9" Data="M 2,15 L 2,11 Q 2,3 10,3 L 17,3 L 12,8 L 10,8 Q 7,8 7,11 Z"/>
-     <Path Fill="#FFCA79" Data="M 22,9 L 22,13 Q 22,21 14,21 L 7,21 L 12,16 L 14,16 Q 17,16 17,13 Z"/>
-    </Canvas>
-   </Border>
-   <TextBlock Text="Mirage" FontSize="23" FontWeight="SemiBold" Margin="11,0" VerticalAlignment="Center"/>
+  <Grid.RowDefinitions><RowDefinition Height="68"/><RowDefinition/><RowDefinition Height="36"/></Grid.RowDefinitions>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="266"/><ColumnDefinition/><ColumnDefinition Width="312" x:Name="Rail"/></Grid.ColumnDefinitions>
+  <Border Grid.ColumnSpan="3" Background="{StaticResource Coal}"/>
+  <DockPanel Margin="18,0,12,0" VerticalAlignment="Center">
+   <Button DockPanel.Dock="Right" x:Name="Appearance" Click="ToggleTheme" Style="{StaticResource Glass}" MinWidth="72" ToolTip="切换深色和浅色外观">
+    <StackPanel Orientation="Horizontal">
+     <TextBlock x:Name="ThemeIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,6,0"/>
+     <TextBlock x:Name="ThemeLabel" VerticalAlignment="Center"/>
+    </StackPanel>
+   </Button>
+   <Image Source="Mirage.ico" Width="38" Height="38" RenderOptions.BitmapScalingMode="HighQuality"/>
+   <TextBlock Text="Mirage" FontSize="23" FontWeight="SemiBold" Foreground="White" Margin="11,0,0,0" VerticalAlignment="Center"/>
   </DockPanel>
-  <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="20,0,14,0" VerticalAlignment="Center">
+  <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="24,0,14,0" VerticalAlignment="Center">
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" x:Name="Toolbar">
-    <Button x:Name="Power" Style="{StaticResource Primary}" Click="PowerClick" MinWidth="86" ToolTip="启动或关闭设备 (F5)">启动</Button>
-    <Button x:Name="Pause" Click="PauseClick" ToolTip="暂停或继续">暂停</Button>
-    <Button x:Name="Restart" Click="RestartClick">重启</Button>
-    <Border Width="1" Background="{StaticResource Line}" Margin="10,5"/>
-    <Button x:Name="Shot" Click="Screenshot" Style="{StaticResource Flat}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" ToolTip="保存截图 (Ctrl+S)" Content="&#xE722;"/>
-    <Button Click="ToggleRail" Style="{StaticResource Flat}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" ToolTip="显示或隐藏检查器" Content="&#xE8A1;"/>
+    <Button x:Name="Power" Style="{StaticResource Primary}" Click="PowerClick" MinWidth="105" ToolTip="启动或关闭设备 (F5)">启动</Button>
+    <Button x:Name="Pause" Style="{StaticResource Glass}" Padding="16,7" Click="PauseClick" ToolTip="暂停或继续">暂停</Button>
+    <Button x:Name="Restart" Style="{StaticResource Glass}" Padding="16,7" Click="RestartClick">重启</Button>
+    <Border Width="1" Background="#51555B" Margin="12,5"/>
+    <Button x:Name="Shot" Click="Screenshot" Style="{StaticResource Glass}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" MinHeight="36" FontSize="17" ToolTip="保存截图 (Ctrl+S)" Content="&#xE722;"/>
+    <Button Click="ToggleRail" Style="{StaticResource Glass}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" MinHeight="36" FontSize="17" ToolTip="显示或隐藏检查器" Content="&#xE8A1;"/>
    </StackPanel>
    <StackPanel VerticalAlignment="Center">
-    <TextBlock x:Name="TitleText" Text="设备工作台" FontWeight="SemiBold" FontSize="17" TextTrimming="CharacterEllipsis"/>
-    <TextBlock x:Name="Subtitle" Style="{StaticResource Small}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+    <TextBlock x:Name="TitleText" Text="设备工作台" FontWeight="Bold" Foreground="White" FontSize="20" TextTrimming="CharacterEllipsis"/>
+    <TextBlock x:Name="Subtitle" Margin="0,3,0,0" Foreground="#B7BBC0" Style="{StaticResource Small}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
    </StackPanel>
   </DockPanel>
-  <Grid Grid.Row="1" Margin="13,16,13,10">
+  <Grid Grid.Row="1" Margin="14,15,14,10">
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <StackPanel>
-    <UniformGrid Columns="2" Margin="-2,0,-2,14">
+    <DockPanel Margin="3,0,3,12">
+     <TextBlock Text="设备管理" FontWeight="Bold" FontSize="17"/>
+    </DockPanel>
+    <UniformGrid Columns="2" Margin="-2,0,-2,10">
      <Button x:Name="NewDevice" Click="CreateDevice" Style="{StaticResource Primary}" Padding="5,8">＋ 新建设备</Button>
-     <Button x:Name="FirmwareButton" Click="FirmwareClick" Padding="5,8">固件库</Button>
+     <Button x:Name="FirmwareButton" Click="FirmwareClick" Style="{StaticResource Dark}" Padding="5,8">固件中心</Button>
     </UniformGrid>
     <Grid>
      <TextBox x:Name="Search" TextChanged="Filter" Padding="9,6" ToolTip="按名称、型号或固件版本搜索 (Ctrl+F)" AutomationProperties.Name="搜索设备"/>
@@ -47,7 +51,7 @@
       </TextBlock.Style>
      </TextBlock>
     </Grid>
-    <DockPanel Margin="7,14,0,4">
+    <DockPanel Margin="3,7,0,2">
      <Button DockPanel.Dock="Right" Click="ReloadClick" Style="{StaticResource Flat}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Content="&#xE72C;" ToolTip="刷新设备库"/>
      <TextBlock x:Name="DeviceCount" Text="我的设备" Style="{StaticResource Small}" VerticalAlignment="Center"/>
     </DockPanel>
@@ -55,25 +59,33 @@
    <Grid Grid.Row="1">
     <ListBox x:Name="Devices" BorderThickness="0" Background="Transparent" Padding="0" ItemContainerStyle="{StaticResource Row}"
       ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="DeviceSelected" MouseDoubleClick="DoubleDevice">
+     <ListBox.Template>
+      <ControlTemplate TargetType="ListBox">
+       <ScrollViewer Background="{TemplateBinding Background}" Focusable="False" CanContentScroll="True"
+                     HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <ItemsPresenter/>
+       </ScrollViewer>
+      </ControlTemplate>
+     </ListBox.Template>
      <ListBox.ItemTemplate>
       <DataTemplate>
        <DockPanel>
         <Grid Width="29" Height="40" VerticalAlignment="Center" Margin="0,0,9,0">
-         <Border Width="14" Height="39" Background="#B7D1D1" CornerRadius="4"/>
-         <Border Background="#183843" BorderBrush="#53717B" BorderThickness="1.5" Height="28">
+         <Border Width="14" Height="39" Background="#969B9F" CornerRadius="4"/>
+         <Border Background="#17191C" BorderBrush="#878C91" BorderThickness="1.5" Height="28">
           <Border.Style>
            <Style TargetType="Border">
             <Setter Property="Width" Value="26"/><Setter Property="CornerRadius" Value="9"/>
             <Style.Triggers><DataTrigger Binding="{Binding Band}" Value="True"><Setter Property="Width" Value="17"/><Setter Property="CornerRadius" Value="8"/></DataTrigger></Style.Triggers>
            </Style>
           </Border.Style>
-          <Path Stroke="#62E4C9" StrokeThickness="1.8" Data="M1,8 L5,3 L7,5 L10,1" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          <Path Stroke="#FFD52C" StrokeThickness="1.8" Data="M1,8 L5,3 L7,5 L10,1" VerticalAlignment="Center" HorizontalAlignment="Center"/>
          </Border>
          <Ellipse Width="9" Height="9" VerticalAlignment="Bottom" HorizontalAlignment="Right" Fill="{Binding Dot}" Stroke="White" StrokeThickness="1.5"/>
         </Grid>
         <StackPanel VerticalAlignment="Center">
-         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-         <TextBlock Text="{Binding Description}" Style="{StaticResource Small}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+         <TextBlock Text="{Binding Description}" FontSize="12" Opacity=".72" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
         </StackPanel>
        </DockPanel>
       </DataTemplate>
@@ -83,70 +95,111 @@
    </Grid>
    <Button Grid.Row="2" Style="{StaticResource Flat}" Click="ShowLibrary" HorizontalAlignment="Left">打开设备库  ↗</Button>
   </Grid>
-  <Grid Grid.Row="1" Grid.Column="1" ClipToBounds="True">
-   <Grid.RowDefinitions><RowDefinition Height="53"/><RowDefinition/><RowDefinition Height="73"/></Grid.RowDefinitions>
-   <Grid.Background><RadialGradientBrush RadiusX=".78" RadiusY=".82"><GradientStop Color="#213B48"/><GradientStop Color="#0F1C27" Offset="1"/></RadialGradientBrush></Grid.Background>
-   <Rectangle IsHitTestVisible="False" Grid.RowSpan="3">
-    <Rectangle.Fill><DrawingBrush TileMode="Tile" Viewport="0,0,23,23" ViewportUnits="Absolute" Viewbox="0,0,23,23" ViewboxUnits="Absolute">
-     <DrawingBrush.Drawing><GeometryDrawing Brush="#255BA6AB"><GeometryDrawing.Geometry><EllipseGeometry Center="1,1" RadiusX=".85" RadiusY=".85"/></GeometryDrawing.Geometry></GeometryDrawing></DrawingBrush.Drawing>
-    </DrawingBrush></Rectangle.Fill>
-   </Rectangle>
+  <Grid Grid.Row="1" Grid.Column="1" ClipToBounds="True" Background="{DynamicResource Stage}">
+   <Grid.RowDefinitions><RowDefinition Height="47"/><RowDefinition/><RowDefinition Height="94"/></Grid.RowDefinitions>
+   <Grid IsHitTestVisible="False" ClipToBounds="True" Grid.Row="1" Grid.RowSpan="2" Margin="18,0,18,14">
+    <Rectangle>
+     <Rectangle.Fill><DrawingBrush TileMode="Tile" Viewport="0,0,40,40" ViewportUnits="Absolute" Viewbox="0,0,40,40" ViewboxUnits="Absolute">
+      <DrawingBrush.Drawing>
+       <DrawingGroup>
+        <GeometryDrawing Geometry="M0,0 L40,0 M0,0 L0,40"><GeometryDrawing.Pen><Pen Brush="#26FFFFFF" Thickness="1"/></GeometryDrawing.Pen></GeometryDrawing>
+        <GeometryDrawing Geometry="M0,0 L3,0 M0,0 L0,3"><GeometryDrawing.Pen><Pen Brush="#80FFFFFF" Thickness="2"/></GeometryDrawing.Pen></GeometryDrawing>
+       </DrawingGroup>
+      </DrawingBrush.Drawing>
+     </DrawingBrush></Rectangle.Fill>
+    </Rectangle>
+    <Viewbox Margin="22,22,22,102" Stretch="Uniform">
+     <Canvas Width="480" Height="480">
+      <Ellipse Width="478" Height="478" Canvas.Left="1" Canvas.Top="1" Stroke="#35FFFFFF"/>
+      <Ellipse Width="444" Height="444" Canvas.Left="18" Canvas.Top="18" Stroke="#50FFFFFF" StrokeDashArray="1 9"/>
+      <Ellipse Width="340" Height="340" Canvas.Left="70" Canvas.Top="70" Stroke="#27FFFFFF"/>
+      <Path Stroke="#4DFFFFFF" Data="M0,240 L480,240 M240,0 L240,480 M70,70 L410,410 M70,410 L410,70"/>
+      <Path Stroke="#A6FFFFFF" StrokeThickness="2" Data="M0,240 L14,240 M466,240 L480,240 M240,0 L240,14 M240,466 L240,480"/>
+     </Canvas>
+    </Viewbox>
+    <Path Stroke="#CED1D3" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Top" Data="M0,16 L0,0 L16,0"/>
+    <Path Stroke="#CED1D3" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Top" Data="M0,0 L16,0 L16,16"/>
+    <Path Stroke="#CED1D3" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Data="M0,0 L0,16 L16,16"/>
+    <Path Stroke="#CED1D3" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Data="M0,16 L16,16 L16,0"/>
+   </Grid>
    <DockPanel Margin="18,0" VerticalAlignment="Center">
-    <Border CornerRadius="12" Padding="10,5" Background="#A008131C">
-     <StackPanel Orientation="Horizontal"><Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="#94A7B7"/><TextBlock x:Name="Status" Foreground="#D2E1E8" Text="未选择设备" FontSize="12" Margin="7,0,0,0"/></StackPanel>
+    <Border Padding="10,5" Background="#17191C">
+     <StackPanel Orientation="Horizontal"><Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="#94A7B7"/><TextBlock x:Name="Status" Foreground="#F1F1F1" Text="未选择设备" FontSize="12" Margin="7,0,0,0"/></StackPanel>
     </Border>
-    <TextBlock DockPanel.Dock="Right" x:Name="Resolution" Foreground="#B4C8D2" FontSize="12" VerticalAlignment="Center"/>
-    <TextBlock x:Name="Rate" Foreground="#A3DCCF" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"
+    <TextBlock DockPanel.Dock="Right" x:Name="Resolution" Style="{StaticResource Code}" Foreground="#CBD0D3" FontSize="12" VerticalAlignment="Center"/>
+    <TextBlock x:Name="Rate" FontWeight="SemiBold" Foreground="#FFD52C" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"
                ToolTip="近一秒的画面更新次数。左侧为 QEMU 提交，右侧为 WPF 写入位图。静止画面可以为 0。"/>
    </DockPanel>
    <Grid Grid.Row="1">
-    <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" SizeChanged="StageSizeChanged">
-     <Border x:Name="Chassis" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="22" Padding="7" BorderThickness="1.5" BorderBrush="#697984" Background="#10161B">
-      <Grid x:Name="PanelArea" Background="#030608" MouseLeftButtonDown="FingerDown" MouseMove="FingerMove" MouseLeftButtonUp="FingerUp" LostMouseCapture="CaptureLost">
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <Border Width="{Binding ActualWidth,ElementName=Hardware}"/>
+     <StackPanel Grid.Column="2" x:Name="Hardware" VerticalAlignment="Center"/>
+     <ScrollViewer Grid.Column="1" x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" SizeChanged="StageSizeChanged">
+      <Border x:Name="Chassis" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10" Padding="7" BorderThickness="1.5" BorderBrush="#959A9E" Background="#101114">
+      <Grid x:Name="PanelArea" Background="#060709" MouseLeftButtonDown="FingerDown" MouseMove="FingerMove" MouseLeftButtonUp="FingerUp" LostMouseCapture="CaptureLost">
        <Image x:Name="Screen" Stretch="Fill" RenderOptions.BitmapScalingMode="Linear"/>
        <StackPanel x:Name="Standby" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <Button x:Name="StartOnPanel" Width="52" Height="52" FontSize="23" Style="{StaticResource Glass}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Content="&#xE7E8;" Click="PowerClick" ToolTip="启动设备"/>
-        <TextBlock x:Name="PanelHint" Foreground="#BDD0D2" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="130" Margin="0,12,0,0"/>
+        <Button x:Name="StartOnPanel" Width="52" Height="52" FontSize="22" Style="{StaticResource Primary}" Padding="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Content="&#xE7E8;" Click="PowerClick" ToolTip="启动设备"/>
+        <TextBlock x:Name="PanelHint" Foreground="#D3D6D9" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="130" Margin="0,12,0,0"/>
        </StackPanel>
       </Grid>
-     </Border>
-    </ScrollViewer>
+      </Border>
+     </ScrollViewer>
+    </Grid>
     <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center">
      <TextBlock Text="选择一台设备" Foreground="White" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-     <TextBlock Text="从左侧设备列表选择，或导入本地固件后新建。" Foreground="#BDD0D2" Margin="0,10,0,20" TextWrapping="Wrap" TextAlignment="Center"/>
-     <Button Click="FirmwareClick" Style="{StaticResource Primary}" HorizontalAlignment="Center">打开固件库</Button>
+     <TextBlock Text="从设备列表中选择，或在固件中心下载并新建。" Foreground="#D3D6D9" Margin="0,10,0,20" TextWrapping="Wrap" TextAlignment="Center"/>
+     <Button Click="FirmwareClick" Style="{StaticResource Primary}" HorizontalAlignment="Center">打开固件中心</Button>
     </StackPanel>
    </Grid>
-   <StackPanel Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Orientation="Horizontal" x:Name="ZoomBar">
+   <Viewbox Grid.Row="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="32,0,0,20"
+            IsHitTestVisible="False" MaxWidth="92" MaxHeight="36" StretchDirection="DownOnly">
+    <TextBlock x:Name="BoardCode" FontFamily="Segoe UI Black" FontSize="27" Foreground="#CCD2D8"/>
+   </Viewbox>
+   <StackPanel Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" x:Name="ZoomBar">
+    <StackPanel Orientation="Horizontal">
+    <Button Style="{StaticResource Glass}" Click="RotateScreen" ToolTip="逆时针旋转 90°" AutomationProperties.Name="旋转屏幕">
+     <StackPanel Orientation="Horizontal">
+      <Path Stroke="#F2F2F2" StrokeThickness="1.5" VerticalAlignment="Center" Data="M1,1 L1,6 L6,6 M1,6 A6,6 0 1 1 2,12"/>
+      <TextBlock Margin="7,0,0,0" Text="旋转"/>
+     </StackPanel>
+    </Button>
+    <Border Width="1" Background="#5B6066" Margin="7,5"/>
     <Button Style="{StaticResource Glass}" Click="ZoomOut" Content="−" ToolTip="缩小"/>
     <TextBlock x:Name="ScaleText" Width="60" TextAlignment="Center" Foreground="White" VerticalAlignment="Center"/>
     <Button Style="{StaticResource Glass}" Click="ZoomIn" Content="＋" ToolTip="放大"/>
     <Button Style="{StaticResource Glass}" Click="ActualSize">1∶1</Button>
     <Button Style="{StaticResource Glass}" Click="Fit">适应窗口</Button>
+    </StackPanel>
+    <Button x:Name="Astro" ToolTip="设备启动并启用蓝牙桥接后可连接" Margin="0,8,0,0" Style="{StaticResource Glass}" HorizontalAlignment="Center" Padding="18,6" Click="AstroClick">使用 AstroBox 连接  ↗</Button>
    </StackPanel>
   </Grid>
-  <Border Grid.Column="2" Grid.Row="1" Background="White" ClipToBounds="True">
+  <Border Grid.Column="2" Grid.Row="1" Background="{DynamicResource SurfaceBrush}" ClipToBounds="True">
    <Grid Margin="15,12">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-    <UniformGrid Columns="3" x:Name="Tabs">
+    <StackPanel x:Name="Tabs">
+     <DockPanel Margin="3,3,3,12">
+      <TextBlock Text="检查器" FontWeight="Bold" FontSize="17"/>
+     </DockPanel>
+     <UniformGrid Columns="3">
      <Button Content="设备" Click="InfoTab" x:Name="InfoButton"/>
      <Button Content="文件" Click="FilesTab" x:Name="FilesButton"/>
      <Button Content="控制台" Click="ConsoleTab" x:Name="ConsoleButton"/>
-    </UniformGrid>
+     </UniformGrid>
+    </StackPanel>
     <ScrollViewer Grid.Row="1" x:Name="Info" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <StackPanel Margin="2,3,5,6">
       <TextBlock Style="{StaticResource Section}" Text="设备信息"/>
       <StackPanel x:Name="Details"/>
       <TextBlock Style="{StaticResource Section}" Text="运行状态"/>
       <StackPanel x:Name="Runtime"/>
-      <WrapPanel x:Name="Hardware" Margin="-3,14,-3,0"/>
-      <Button x:Name="Astro" Margin="0,12,0,0" Click="AstroClick">使用 AstroBox 连接  ↗</Button>
-      <Separator Margin="0,20,0,8"/>
+      <Separator Margin="0,14,0,9"/>
       <UniformGrid Columns="2">
        <Button x:Name="Edit" Click="EditClick">设备设置</Button>
        <Button Click="ShowFolder">打开目录</Button>
       </UniformGrid>
-      <Button x:Name="Delete" Foreground="#B63143" Margin="0,10,0,0" Click="DeleteClick" Style="{StaticResource Flat}" HorizontalAlignment="Left">删除设备…</Button>
+      <Button x:Name="Delete" Foreground="{DynamicResource Danger}" Margin="0,10,0,0" Click="DeleteClick" Style="{StaticResource Flat}" HorizontalAlignment="Left">删除设备…</Button>
      </StackPanel>
     </ScrollViewer>
     <Grid x:Name="Files" Grid.Row="1" Visibility="Collapsed" Margin="0,16,0,0">
@@ -160,22 +213,22 @@
      <ListBox x:Name="Items" Grid.Row="2" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseDoubleClick="OpenEntry" ItemContainerStyle="{StaticResource Row}">
       <ListBox.ItemTemplate>
        <DataTemplate><DockPanel>
-        <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Icon}" Foreground="{StaticResource Teal}" Margin="0,0,8,0"/>
-        <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Style="{StaticResource Small}"/>
+        <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Icon}" Margin="0,0,8,0"/>
+        <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="12" Opacity=".75"/>
         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
        </DockPanel></DataTemplate>
       </ListBox.ItemTemplate>
      </ListBox>
      <UniformGrid Grid.Row="3" Columns="4">
       <Button Click="Upload" Padding="2,5">上传</Button><Button Click="Download" Padding="2,5">导出</Button>
-      <Button Click="MakeDir" Padding="2,5">建目录</Button><Button Click="RemoveEntry" Foreground="#B63143" Padding="2,5">删除</Button>
+      <Button Click="MakeDir" Padding="2,5">建目录</Button><Button Click="RemoveEntry" Foreground="{DynamicResource Danger}" Padding="2,5">删除</Button>
      </UniformGrid>
     </Grid>
     <Grid Grid.Row="1" x:Name="Terminal" Visibility="Collapsed" Margin="0,14,0,0">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <DockPanel Margin="0,0,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ClearOutput">清空</Button>
       <TextBlock x:Name="ShellLabel" VerticalAlignment="Center" Style="{StaticResource Small}"/></DockPanel>
-     <TextBox Grid.Row="1" x:Name="Output" FontFamily="Cascadia Mono, Consolas" FontSize="12" IsReadOnly="True" Background="#10212B" Foreground="#BFEDDF" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="10"/>
+     <TextBox Grid.Row="1" x:Name="Output" VerticalContentAlignment="Top" FontFamily="Cascadia Mono, Consolas" FontSize="12" IsReadOnly="True" Background="#17191C" Foreground="#FFF3BD" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="10"/>
      <DockPanel Grid.Row="2" Margin="0,8,0,0">
       <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="发送" Click="Send"/>
       <TextBox x:Name="Input" KeyDown="CommandKey" ToolTip="输入 NSH 命令"/>
@@ -183,11 +236,12 @@
     </Grid>
    </Grid>
   </Border>
-  <Border Grid.Row="2" Grid.ColumnSpan="3" Background="White" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}">
+  <Border Grid.Row="2" Grid.ColumnSpan="3" Background="{StaticResource Coal}">
    <DockPanel Margin="17,0">
-    <TextBlock DockPanel.Dock="Right" x:Name="LinkStatus" Style="{StaticResource Small}" VerticalAlignment="Center"/>
+    <TextBlock DockPanel.Dock="Right" x:Name="LinkStatus" Foreground="#DCDFE0" Style="{StaticResource Small}" VerticalAlignment="Center"/>
+    <Path Fill="{StaticResource Signal}" Data="M0,11 L4,0 L8,0 L4,11 Z M7,11 L11,0 L15,0 L11,11 Z M14,11 L18,0 L22,0 L18,11 Z" Margin="0,0,12,0" VerticalAlignment="Center"/>
     <ProgressBar x:Name="Progress" Visibility="Collapsed" Width="60" Height="4" IsIndeterminate="True" Margin="0,0,12,0"/>
-    <TextBlock x:Name="Message" VerticalAlignment="Center" Style="{StaticResource Small}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="正在连接本地服务…"/>
+    <TextBlock x:Name="Message" Foreground="#DCDFE0" VerticalAlignment="Center" Style="{StaticResource Small}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="正在连接本地服务…"/>
    </DockPanel>
   </Border>
  </Grid>
